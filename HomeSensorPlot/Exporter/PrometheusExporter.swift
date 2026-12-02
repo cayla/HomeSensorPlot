@@ -13,6 +13,15 @@ final class PrometheusExporter: @unchecked Sendable {
     /// Generation token so stale `.ready`/`.failed` from a cancelled listener are ignored.
     private var listenGeneration: UInt64 = 0
 
+    private let staleAfterLock = NSLock()
+    private var _staleAfter: TimeInterval?
+    /// Readings older than this are left out of `/metrics`, so Prometheus marks a dead
+    /// sensor stale instead of graphing its last value forever. `nil` exports everything.
+    var staleAfter: TimeInterval? {
+        get { staleAfterLock.withLock { _staleAfter } }
+        set { staleAfterLock.withLock { _staleAfter = newValue } }
+    }
+
     /// Fired on the main queue when the listener becomes ready or fails after `start`.
     /// Success carries the bound port. Not called for intentional `stop()`.
     var onListenStateChanged: ((Result<UInt16, Error>) -> Void)?
@@ -92,10 +101,6 @@ final class PrometheusExporter: @unchecked Sendable {
         }
     }
 
-    func restart(port: Int) throws {
-        try start(port: port)
-    }
-
     private func handle(_ connection: NWConnection) {
         connection.start(queue: queue)
         receive(on: connection, buffer: Data())
@@ -132,7 +137,7 @@ final class PrometheusExporter: @unchecked Sendable {
         switch path {
         case "/metrics":
             do {
-                body = try Self.renderMetrics(store: store)
+                body = try Self.renderMetrics(store: store, staleAfter: staleAfter)
                 status = "200 OK"
                 contentType = "text/plain; version=0.0.4; charset=utf-8"
             } catch {
@@ -172,8 +177,15 @@ final class PrometheusExporter: @unchecked Sendable {
         return path.isEmpty ? "/" : path
     }
 
-    static func renderMetrics(store: SampleStore) throws -> String {
-        let samples = try store.latestSamples(includeHidden: true)
+    static func renderMetrics(
+        store: SampleStore,
+        now: Date = .now,
+        staleAfter: TimeInterval? = nil
+    ) throws -> String {
+        var samples = try store.latestSamples(includeHidden: true)
+        if let staleAfter {
+            samples = samples.filter { now.timeIntervalSince($0.timestamp) <= staleAfter }
+        }
         var grouped: [String: [LatestSample]] = [:]
         for sample in samples {
             grouped[sample.metricName, default: []].append(sample)

@@ -63,4 +63,41 @@ final class PrometheusExporterTests: XCTestCase {
         XCTAssertTrue(text.contains("21.25"))
         XCTAssertFalse(text.contains("Blocked"))
     }
+
+    func testRenderMetricsDropsStaleReadings() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("HomeSensorPlotTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let store = try SampleStore(directory: dir)
+        for id in ["fresh", "dead"] {
+            try store.upsertSensor(
+                SensorRecord(
+                    id: id,
+                    homeName: "Home",
+                    roomName: "Office",
+                    accessoryName: id,
+                    serviceName: "Temp",
+                    characteristicType: "HMCharacteristicTypeCurrentTemperature",
+                    metricName: "homekit_temperature_celsius",
+                    unit: "celsius",
+                    isHidden: false,
+                    isBlocked: false,
+                    autoDiscovered: true,
+                    lastValue: nil,
+                    lastUpdated: nil
+                )
+            )
+        }
+        let now = Date()
+        try store.insertSample(sensorID: "fresh", timestamp: now.addingTimeInterval(-60), value: 20)
+        try store.insertSample(sensorID: "dead", timestamp: now.addingTimeInterval(-3_600), value: 30)
+
+        let text = try PrometheusExporter.renderMetrics(store: store, now: now, staleAfter: 600)
+        XCTAssertTrue(text.contains(#"accessory="fresh""#))
+        XCTAssertFalse(text.contains(#"accessory="dead""#))
+
+        let everything = try PrometheusExporter.renderMetrics(store: store, now: now)
+        XCTAssertTrue(everything.contains(#"accessory="dead""#))
+    }
 }

@@ -25,15 +25,11 @@ final class AppState: ObservableObject {
     @Published var timeBox: TimeBox = .lastDay
     @Published var customStart: Date = Date().addingTimeInterval(-86_400)
     @Published var openAtLogin: Bool = LoginItemManager.isEnabled
-    @Published var lastRefreshError: String? {
-        didSet {
-            guard !suppressFooterSync else { return }
-            if let lastRefreshError {
-                footerNotice = .other(lastRefreshError)
-            } else {
-                footerNotice = nil
-            }
-        }
+    /// Footer message. Tagged so exporter recovery clears only an exporter failure.
+    @Published private var footerNotice: FooterNotice?
+    var lastRefreshError: String? {
+        get { footerNotice?.message }
+        set { footerNotice = newValue.map(FooterNotice.other) }
     }
     /// Non-fatal store path warning (temp DB fallback).
     @Published var storeBootstrapWarning: String?
@@ -47,8 +43,6 @@ final class AppState: ObservableObject {
     private var chartReloadGeneration = 0
     private var didStart = false
     private var cancellables = Set<AnyCancellable>()
-    private var footerNotice: FooterNotice?
-    private var suppressFooterSync = false
 
     init() {
         let settings = AppSettings()
@@ -77,6 +71,7 @@ final class AppState: ObservableObject {
         self.homeKit = homeKit
         self.collector = SensorCollector(store: store, homeKit: homeKit, settings: settings)
         self.exporter = PrometheusExporter(store: store)
+        self.exporter.staleAfter = Self.exporterStaleAfter(settings)
         self.exporter.onListenStateChanged = { [weak self] result in
             Task { @MainActor in
                 self?.handleExporterListenState(result)
@@ -95,6 +90,7 @@ final class AppState: ObservableObject {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 self?.weather.configure(allowIPGeolocationFallback: settings.allowIPGeolocationFallback)
+                self?.exporter.staleAfter = Self.exporterStaleAfter(settings)
                 self?.objectWillChange.send()
             }
             .store(in: &cancellables)
@@ -124,6 +120,11 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// Three missed scrapes, and never under 10 minutes, before a reading leaves `/metrics`.
+    private static func exporterStaleAfter(_ settings: AppSettings) -> TimeInterval {
+        max(600, 3 * TimeInterval(max(15, settings.scrapeIntervalSeconds)))
+    }
+
     /// Start or stop the localhost Prometheus listener to match Settings.
     /// Address stays `off` until the listener reports `.ready` (avoids a fake scrape URL).
     func syncExporter() {
@@ -137,7 +138,7 @@ final class AppState: ObservableObject {
 
         do {
             exporterAddress = "off"
-            try exporter.restart(port: settings.exporterPort)
+            try exporter.start(port: settings.exporterPort)
             // `handleExporterListenState` sets the address when Network.framework reports ready.
         } catch {
             // Keep the toggle on so the user can retry; never advertise a fake scrape URL.
@@ -174,9 +175,6 @@ final class AppState: ObservableObject {
 
     private func applyFooter(_ notice: FooterNotice?) {
         footerNotice = notice
-        suppressFooterSync = true
-        lastRefreshError = notice?.message
-        suppressFooterSync = false
     }
 
     func setExporterEnabled(_ enabled: Bool) {
@@ -186,7 +184,7 @@ final class AppState: ObservableObject {
 
     /// Update port and rebind immediately when the exporter is enabled.
     func setExporterPort(_ port: Int) {
-        settings.exporterPort = max(1, min(port, 65535))
+        settings.exporterPort = max(1024, min(port, 65535))
         if settings.exporterEnabled {
             syncExporter()
         }
@@ -385,13 +383,7 @@ final class AppState: ObservableObject {
                 } catch {
                     guard generation == chartReloadGeneration else { return }
                     guard !stored.isEmpty else {
-                        outdoorWeatherError = error.localizedDescription
-                        categoryChartPoints = categoryChartPoints.filter {
-                            $0.sensorID != Self.outdoorWeatherSeriesID
-                        }
-                        var samples = categoryWindowSamples
-                        samples.removeValue(forKey: Self.outdoorWeatherSeriesID)
-                        categoryWindowSamples = samples
+                        dropOutdoorSeries(error: error)
                         return
                     }
                     publishOutdoor(stored, window: window, temperatureUnit: temperatureUnit)
@@ -409,12 +401,14 @@ final class AppState: ObservableObject {
             }
         } catch {
             guard generation == chartReloadGeneration else { return }
-            outdoorWeatherError = error.localizedDescription
-            categoryChartPoints = categoryChartPoints.filter { $0.sensorID != Self.outdoorWeatherSeriesID }
-            var samples = categoryWindowSamples
-            samples.removeValue(forKey: Self.outdoorWeatherSeriesID)
-            categoryWindowSamples = samples
+            dropOutdoorSeries(error: error)
         }
+    }
+
+    private func dropOutdoorSeries(error: Error) {
+        outdoorWeatherError = error.localizedDescription
+        categoryChartPoints = categoryChartPoints.filter { $0.sensorID != Self.outdoorWeatherSeriesID }
+        categoryWindowSamples.removeValue(forKey: Self.outdoorWeatherSeriesID)
     }
 
     private func publishOutdoor(
@@ -459,14 +453,6 @@ final class AppState: ObservableObject {
         } catch {
             lastRefreshError = error.localizedDescription
         }
-    }
-
-    func applyExporterPort() {
-        guard settings.exporterEnabled else {
-            exporterAddress = "off"
-            return
-        }
-        syncExporter()
     }
 
     func toggleOpenAtLogin(_ enabled: Bool) {

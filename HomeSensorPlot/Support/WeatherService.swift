@@ -39,8 +39,10 @@ final class WeatherService: NSObject, ObservableObject {
     @Published private(set) var lastError: String?
     @Published private(set) var coordinate: CLLocationCoordinate2D?
     @Published private(set) var coordinateSource: String?
-    /// True when the requested chart range exceeds Open-Meteo history we can fetch.
-    @Published private(set) var historyTruncated = false
+
+    /// After a failed fetch, wait this long before asking location or the network again.
+    /// The chart reloads every few seconds; without this each reload retries.
+    static let failureBackoff: TimeInterval = 300
 
     private let locationManager = CLLocationManager()
     private var locationContinuation: CheckedContinuation<CLLocationCoordinate2D, Error>?
@@ -50,6 +52,7 @@ final class WeatherService: NSObject, ObservableObject {
     private var cachedRangeStart: Date?
     private var cacheFetchedAt: Date?
     private var allowIPGeolocationFallback = false
+    private var lastFailure: (error: Error, at: Date)?
 
     /// Test seam: short-circuits Core Location (and skips IP unless fallback is enabled).
     var coordinateResolutionOverride: Result<CLLocationCoordinate2D, Error>?
@@ -61,7 +64,10 @@ final class WeatherService: NSObject, ObservableObject {
     }
 
     func configure(allowIPGeolocationFallback: Bool) {
+        guard allowIPGeolocationFallback != self.allowIPGeolocationFallback else { return }
         self.allowIPGeolocationFallback = allowIPGeolocationFallback
+        // A new location choice deserves an immediate retry.
+        lastFailure = nil
     }
 
     static func requestedHistoryDays(from start: Date, now: Date = Date()) -> Int {
@@ -91,8 +97,21 @@ final class WeatherService: NSObject, ObservableObject {
     }
 
     func fetchHourlyTemperatures(from start: Date, to end: Date = .now) async throws -> [OutdoorTemperaturePoint] {
+        if let lastFailure, Date().timeIntervalSince(lastFailure.at) < Self.failureBackoff {
+            throw lastFailure.error
+        }
+        do {
+            let points = try await fetchFresh(from: start, to: end)
+            lastFailure = nil
+            return points
+        } catch {
+            lastFailure = (error, Date())
+            throw error
+        }
+    }
+
+    private func fetchFresh(from start: Date, to end: Date) async throws -> [OutdoorTemperaturePoint] {
         let requestedDays = Self.requestedHistoryDays(from: start)
-        historyTruncated = requestedDays > Self.maxHistoryDays
 
         if let cachedRangeStart,
            let cacheFetchedAt,
@@ -112,7 +131,8 @@ final class WeatherService: NSObject, ObservableObject {
             URLQueryItem(name: "longitude", value: String(coord.longitude)),
             URLQueryItem(name: "hourly", value: "temperature_2m"),
             URLQueryItem(name: "temperature_unit", value: "celsius"),
-            URLQueryItem(name: "timezone", value: "auto"),
+            // Unix seconds are UTC. Local wall-clock strings repeat or skip an hour at DST changes.
+            URLQueryItem(name: "timeformat", value: "unixtime"),
             URLQueryItem(name: "past_days", value: String(pastDays)),
             URLQueryItem(name: "forecast_days", value: "1"),
         ]
@@ -126,13 +146,11 @@ final class WeatherService: NSObject, ObservableObject {
         let decoded = try JSONDecoder().decode(OpenMeteoResponse.self, from: data)
 
         var points: [OutdoorTemperaturePoint] = []
-        for (index, timeString) in decoded.hourly.time.enumerated() {
-            guard index < decoded.hourly.temperature_2m.count else { break }
-            guard let ts = Self.parseHour(timeString) else { continue }
+        for (seconds, celsius) in zip(decoded.hourly.time, decoded.hourly.temperature_2m) {
+            guard let celsius else { continue }
+            let ts = Date(timeIntervalSince1970: seconds)
             guard ts >= start, ts <= end else { continue }
-            points.append(
-                OutdoorTemperaturePoint(timestamp: ts, celsius: decoded.hourly.temperature_2m[index])
-            )
+            points.append(OutdoorTemperaturePoint(timestamp: ts, celsius: celsius))
         }
 
         cachedPoints = points
@@ -260,22 +278,10 @@ final class WeatherService: NSObject, ObservableObject {
         return CLLocationCoordinate2D(latitude: lat, longitude: lon)
     }
 
-    private static func parseHour(_ value: String) -> Date? {
-        let iso = ISO8601DateFormatter()
-        iso.formatOptions = [.withInternetDateTime, .withColonSeparatorInTime]
-        if let date = iso.date(from: value) { return date }
-
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd'T'HH:mm"
-        formatter.timeZone = .current
-        return formatter.date(from: value)
-    }
-
     private struct OpenMeteoResponse: Decodable {
         struct Hourly: Decodable {
-            var time: [String]
-            var temperature_2m: [Double]
+            var time: [TimeInterval]
+            var temperature_2m: [Double?]
         }
 
         var hourly: Hourly

@@ -5,6 +5,9 @@ struct DiscoveredSensorReading: Sendable {
     var sensor: SensorRecord
     var value: Double
     var characteristic: HMCharacteristic?
+    /// False when the accessory is unreachable and `value` is only HomeKit's cached copy.
+    /// The sensor is still reported (identity repair needs it), but no sample is recorded.
+    var isFresh = true
 }
 
 @MainActor
@@ -167,10 +170,9 @@ final class HomeKitSensorProvider: NSObject, ObservableObject {
         lastCandidateCount = candidates.count
         guard !candidates.isEmpty else { return [] }
 
-        // Prefer cached values; only read when readable and still nil.
-        for (_, characteristic) in candidates {
-            if SensorCharacteristicClassifier.doubleValue(from: characteristic) != nil { continue }
-            guard characteristic.properties.contains(HMCharacteristicPropertyReadable) else { continue }
+        // HomeKit only refreshes `value` on a read or a pushed notification. A cached value
+        // is current only while notifications are on; everything else is read every pass.
+        for (_, characteristic) in candidates where Self.needsRead(characteristic) {
             await readValue(characteristic)
         }
 
@@ -183,10 +185,27 @@ final class HomeKitSensorProvider: NSObject, ObservableObject {
             updated.lastValue = value
             updated.lastUpdated = .now
             readings.append(
-                DiscoveredSensorReading(sensor: updated, value: value, characteristic: characteristic)
+                DiscoveredSensorReading(
+                    sensor: updated,
+                    value: value,
+                    characteristic: characteristic,
+                    isFresh: Self.isReachable(characteristic)
+                )
             )
         }
         return readings
+    }
+
+    private static func isReachable(_ characteristic: HMCharacteristic) -> Bool {
+        characteristic.service?.accessory?.isReachable ?? true
+    }
+
+    private static func needsRead(_ characteristic: HMCharacteristic) -> Bool {
+        guard isReachable(characteristic),
+              characteristic.properties.contains(HMCharacteristicPropertyReadable)
+        else { return false }
+        if SensorCharacteristicClassifier.doubleValue(from: characteristic) == nil { return true }
+        return !characteristic.isNotificationEnabled
     }
 
     func enableNotifications(for characteristics: [HMCharacteristic]) {
