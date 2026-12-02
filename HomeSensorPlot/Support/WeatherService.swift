@@ -105,9 +105,18 @@ final class WeatherService: NSObject, ObservableObject {
             lastFailure = nil
             return points
         } catch {
-            lastFailure = (error, Date())
+            // A newer reload superseding this one is not a failure worth waiting out.
+            if !Self.isCancellation(error) {
+                lastFailure = (error, Date())
+            }
             throw error
         }
+    }
+
+    static func isCancellation(_ error: Error) -> Bool {
+        if error is CancellationError { return true }
+        if let urlError = error as? URLError, urlError.code == .cancelled { return true }
+        return false
     }
 
     private func fetchFresh(from start: Date, to end: Date) async throws -> [OutdoorTemperaturePoint] {

@@ -70,6 +70,28 @@ final class WeatherServiceTests: XCTestCase {
         }
     }
 
+    func testFailureIsRememberedUntilLocationChoiceChanges() async throws {
+        let weather = WeatherService()
+        weather.configure(allowIPGeolocationFallback: false)
+        weather.coordinateResolutionOverride = .failure(WeatherServiceError.locationDenied)
+        _ = try? await weather.fetchHourlyTemperatures(from: Date().addingTimeInterval(-3_600))
+
+        // A later location fix is not tried while the failure is fresh.
+        weather.coordinateResolutionOverride = .success(.init(latitude: 0, longitude: 0))
+        do {
+            _ = try await weather.fetchHourlyTemperatures(from: Date().addingTimeInterval(-3_600))
+            XCTFail("Expected the remembered failure")
+        } catch let error as WeatherServiceError {
+            XCTAssertEqual(error, .ipFallbackDisabled)
+        }
+    }
+
+    func testCancellationIsNotAFailure() {
+        XCTAssertTrue(WeatherService.isCancellation(CancellationError()))
+        XCTAssertTrue(WeatherService.isCancellation(URLError(.cancelled)))
+        XCTAssertFalse(WeatherService.isCancellation(WeatherServiceError.locationUnavailable))
+    }
+
     func testIPFallbackDisabledErrorCopy() {
         XCTAssertTrue(
             WeatherServiceError.ipFallbackDisabled.errorDescription?
