@@ -5,12 +5,13 @@ import UIKit
 
 /// Thin proxy so the Catalyst host can push status into the AppKit plugin.
 final class MacOSControllerProxy: NSObject, iOS2Mac {
+    private static let statusSelector = NSSelectorFromString("macBridgeUpdateStatus:symbolName:")
+    private static let exporterSelector = NSSelectorFromString("macBridgeUpdateExporter:")
+
     private let target: NSObject
 
     init?(target: NSObject) {
-        let statusSel = NSSelectorFromString("macBridgeUpdateStatus:symbolName:")
-        let exporterSel = NSSelectorFromString("macBridgeUpdateExporter:")
-        guard target.responds(to: statusSel), target.responds(to: exporterSel) else {
+        guard target.responds(to: Self.statusSelector), target.responds(to: Self.exporterSelector) else {
             NSLog("HomeSensorPlot: plugin missing expected selectors")
             return nil
         }
@@ -18,22 +19,12 @@ final class MacOSControllerProxy: NSObject, iOS2Mac {
         super.init()
     }
 
-    /// Unused — menu actions use NotificationCenter now.
-    var iOSBridge: Mac2iOS? {
-        get { nil }
-        set {}
-    }
-
     func macBridgeUpdateStatus(_ text: String, symbolName: String) {
-        target.perform(
-            NSSelectorFromString("macBridgeUpdateStatus:symbolName:"),
-            with: text,
-            with: symbolName
-        )
+        target.perform(Self.statusSelector, with: text, with: symbolName)
     }
 
     func macBridgeUpdateExporter(_ address: String) {
-        target.perform(NSSelectorFromString("macBridgeUpdateExporter:"), with: address)
+        target.perform(Self.exporterSelector, with: address)
     }
 }
 

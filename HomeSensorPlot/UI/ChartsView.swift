@@ -179,6 +179,7 @@ private struct CategoryDetailView: View {
                     Text("Current")
                         .font(.subheadline.weight(.semibold))
                 }
+                .help("Click a sensor to show or hide it. The first click keeps only that sensor.")
                 HStack(spacing: 12) {
                     Button {
                         appState.setAllCategorySensors(enabled: true)
@@ -189,7 +190,7 @@ private struct CategoryDetailView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help("Click a sensor to show or hide it. The first click keeps only that sensor.")
+                    .help("Show every sensor")
                     Button {
                         appState.setAllCategorySensors(enabled: false)
                     } label: {
@@ -199,7 +200,7 @@ private struct CategoryDetailView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help("Click a sensor to show or hide it. The first click keeps only that sensor.")
+                    .help("Hide every sensor")
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)

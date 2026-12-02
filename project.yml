@@ -6,9 +6,20 @@ options:
     macOS: "14.0"
   createIntermediateGroups: true
   groupSortPosition: top
+  # Sets LastUpgradeCheck so Xcode stops offering "Update to recommended settings".
+  xcodeVersion: "27.2"
 settings:
   base:
     SWIFT_VERSION: "5.0"
+    # App and menu bar plugin ship together, so they share one version and build number.
+    # Version must match the App Store Connect version exactly; build must exceed every upload.
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "16"
+    # Xcode 27 recommended settings. Kept here so `xcodegen generate` doesn't undo them.
+    DEVELOPMENT_TEAM: QR3XWABHT6
+    DEAD_CODE_STRIPPING: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    STRING_CATALOG_GENERATE_SYMBOLS: YES
 targets:
   HomeSensorPlot:
     type: application
@@ -21,8 +32,6 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.cayla.HomeSensorPlot
         PRODUCT_NAME: HomeSensorPlot
-        MARKETING_VERSION: "0.1.0"
-        CURRENT_PROJECT_VERSION: "15"
         GENERATE_INFOPLIST_FILE: YES
         TARGETED_DEVICE_FAMILY: "2"
         SUPPORTS_MACCATALYST: YES
@@ -42,7 +51,6 @@ targets:
         INFOPLIST_KEY_NSHumanReadableCopyright: "Copyright © Cayla"
         CODE_SIGN_ENTITLEMENTS: HomeSensorPlot/HomeSensorPlot.entitlements
         CODE_SIGN_STYLE: Automatic
-        DEVELOPMENT_TEAM: QR3XWABHT6
         ENABLE_HARDENED_RUNTIME: YES
         ENABLE_APP_SANDBOX: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -87,13 +95,10 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.cayla.HomeSensorPlot.macOSBridge
         PRODUCT_NAME: macOSBridge
-        MARKETING_VERSION: "0.1.0"
-        CURRENT_PROJECT_VERSION: "15"
         INFOPLIST_FILE: macOSBridge/Info.plist
         SKIP_INSTALL: YES
         COMBINE_HIDPI_IMAGES: YES
         CODE_SIGN_STYLE: Automatic
-        DEVELOPMENT_TEAM: QR3XWABHT6
         MACOSX_DEPLOYMENT_TARGET: "14.0"
         SDKROOT: macosx
 
@@ -116,5 +121,4 @@ targets:
         SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
         DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER: NO
         CODE_SIGN_STYLE: Automatic
-        DEVELOPMENT_TEAM: QR3XWABHT6
         SDKROOT: iphoneos

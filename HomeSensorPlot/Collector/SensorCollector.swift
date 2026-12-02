@@ -13,10 +13,8 @@ final class SensorCollector: NSObject, ObservableObject {
     private var characteristicToSensorID: [UUID: String] = [:]
     private var acceptance = SampleAcceptanceDebouncer()
     private var sensorCache: [String: SensorRecord] = [:]
-    private var collectInFlight = false
-
-    /// True while a scrape/notification collect pass is running.
-    var isCollecting: Bool { collectInFlight }
+    /// True while a scrape/notification collect pass is running. Published so Collect Now disables.
+    @Published private(set) var isCollecting = false
 
     /// Latest whole-home rebind outcome, for the support dump.
     private(set) var continuitySummary = "not run yet"
@@ -73,7 +71,7 @@ final class SensorCollector: NSObject, ObservableObject {
     /// Returns `false` when a collect is already in flight (caller can surface feedback).
     @discardableResult
     func forceCollectOnce() async -> Bool {
-        guard !collectInFlight else { return false }
+        guard !isCollecting else { return false }
         await collect()
         return true
     }
@@ -99,8 +97,8 @@ final class SensorCollector: NSObject, ObservableObject {
     }
 
     private func collect() async {
-        collectInFlight = true
-        defer { collectInFlight = false }
+        isCollecting = true
+        defer { isCollecting = false }
 
         if suspendCollectForTesting {
             await withCheckedContinuation { continuation in
@@ -188,7 +186,7 @@ final class SensorCollector: NSObject, ObservableObject {
                 try store.upsertSensor(sensor)
                 sensorCache[sensor.id] = sensor
 
-                if acceptance.shouldAccept(sensorID: sensor.id, at: now) {
+                if reading.isFresh, acceptance.shouldAccept(sensorID: sensor.id, at: now) {
                     batch.append((sensor.id, now, reading.value))
                 }
 
