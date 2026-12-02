@@ -11,6 +11,10 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
+    # App and menu bar plugin ship together, so they share one version and build number.
+    # Version must match the App Store Connect version exactly; build must exceed every upload.
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "16"
     # Xcode 27 recommended settings. Kept here so `xcodegen generate` doesn't undo them.
     DEVELOPMENT_TEAM: QR3XWABHT6
     DEAD_CODE_STRIPPING: YES
@@ -28,8 +32,6 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.cayla.HomeSensorPlot
         PRODUCT_NAME: HomeSensorPlot
-        MARKETING_VERSION: "0.1.0"
-        CURRENT_PROJECT_VERSION: "15"
         GENERATE_INFOPLIST_FILE: YES
         TARGETED_DEVICE_FAMILY: "2"
         SUPPORTS_MACCATALYST: YES
@@ -93,8 +95,6 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.cayla.HomeSensorPlot.macOSBridge
         PRODUCT_NAME: macOSBridge
-        MARKETING_VERSION: "1.0.0"
-        CURRENT_PROJECT_VERSION: "16"
         INFOPLIST_FILE: macOSBridge/Info.plist
         SKIP_INSTALL: YES
         COMBINE_HIDPI_IMAGES: YES
