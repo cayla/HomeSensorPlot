@@ -145,7 +145,7 @@ struct SettingsView: View {
                             .font(.caption)
                             .foregroundStyle(.orange)
                         Button("Apply Port") {
-                            appState.applyExporterPort()
+                            appState.syncExporter()
                         }
                     }
                 }
@@ -168,7 +168,7 @@ struct SettingsView: View {
                         .font(.system(.body, design: .monospaced))
                         .textSelection(.enabled)
                 }
-                Text("Development, TestFlight, and App Store builds keep separate databases. A signing change no longer appends a second copy of every sensor into the same file.")
+                Text("Development, TestFlight, and App Store builds keep separate databases.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
@@ -190,7 +190,7 @@ struct SettingsView: View {
             }
 
             Section("HomeKit") {
-                Text("Needs Home data access. HomeKit is unavailable to native AppKit macOS apps, so HomeSensorPlot uses Mac Catalyst. If signing blocks the HomeKit entitlement on a free Personal Team, enroll in the Apple Developer Program and re-run.")
+                Text("HomeSensorPlot needs access to your Home data. If you declined, allow it in System Settings → Privacy & Security.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

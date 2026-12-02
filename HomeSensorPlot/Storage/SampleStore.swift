@@ -144,20 +144,6 @@ final class SampleStore: @unchecked Sendable {
         }
     }
 
-    func visibleSensors() throws -> [SensorRecord] {
-        try allSensors().filter { !$0.isHidden && !$0.isBlocked }
-    }
-
-    func collectibleSensorIDs() throws -> Set<String> {
-        try read("SELECT id FROM sensors WHERE is_blocked = 0") { stmt in
-            var ids = Set<String>()
-            while sqlite3_step(stmt) == SQLITE_ROW {
-                ids.insert(String(cString: sqlite3_column_text(stmt, 0)))
-            }
-            return ids
-        }
-    }
-
     // MARK: - Samples
 
     func insertSample(sensorID: String, timestamp: Date, value: Double) throws {
@@ -330,13 +316,6 @@ final class SampleStore: @unchecked Sendable {
                 )
             }
             return points
-        }
-    }
-
-    func sensorCount() throws -> Int {
-        try read("SELECT COUNT(*) FROM sensors WHERE is_blocked = 0") { stmt in
-            guard sqlite3_step(stmt) == SQLITE_ROW else { return 0 }
-            return Int(sqlite3_column_int(stmt, 0))
         }
     }
 

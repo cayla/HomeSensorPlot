@@ -25,7 +25,9 @@ enum DistributionChannel: String, Sendable, Equatable {
         if summary.range(of: "Developer ID", options: .caseInsensitive) != nil {
             return .developerID
         }
-        if summary.range(of: "Apple Distribution", options: .caseInsensitive) != nil
+        // Apple re-signs Mac App Store downloads with "Apple Mac OS Application Signing".
+        if summary.range(of: "Apple Mac OS Application Signing", options: .caseInsensitive) != nil
+            || summary.range(of: "Apple Distribution", options: .caseInsensitive) != nil
             || summary.range(of: "3rd Party Mac Developer", options: .caseInsensitive) != nil
             || summary.range(of: "Mac App Distribution", options: .caseInsensitive) != nil {
             return .appStore
@@ -44,9 +46,6 @@ enum DistributionChannel: String, Sendable, Equatable {
             if matched != .unknown {
                 return matched
             }
-        }
-        if bundle.url(forResource: "embedded", withExtension: "mobileprovision") != nil {
-            return .development
         }
         if let receipt = bundle.appStoreReceiptURL {
             if receipt.lastPathComponent == "sandboxReceipt" {

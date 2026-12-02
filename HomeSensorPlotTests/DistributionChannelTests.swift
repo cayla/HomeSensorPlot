@@ -20,6 +20,10 @@ final class DistributionChannelTests: XCTestCase {
             .appStore
         )
         XCTAssertEqual(
+            DistributionChannel.matching(certificateSummary: "Apple Mac OS Application Signing"),
+            .appStore
+        )
+        XCTAssertEqual(
             DistributionChannel.matching(certificateSummary: "Developer ID Application: Cayla (QR3XWABHT6)"),
             .developerID
         )
