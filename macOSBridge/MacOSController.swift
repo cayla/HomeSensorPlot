@@ -10,6 +10,8 @@ public final class MacOSController: NSObject, NSMenuDelegate {
     private let statusMenuItem = NSMenuItem(title: "Starting…", action: nil, keyEquivalent: "")
     private let exporterMenuItem = NSMenuItem(title: "Exporter —", action: nil, keyEquivalent: "")
     private var frameSaveWorkItem: DispatchWorkItem?
+    private var currentSymbolName = "sensor.tag.radiowaves.forward.fill"
+    private var currentStatusText = ""
 
     @objc public required override init() {
         super.init()
@@ -19,33 +21,42 @@ public final class MacOSController: NSObject, NSMenuDelegate {
         NSLog("HomeSensorPlot macOSBridge: status item created")
     }
 
+    /// The host pushes status every few seconds. Touch the button only when something changed:
+    /// resetting `toolTip` or swapping the image (which resizes the item) under the pointer
+    /// can orphan AppKit's tooltip window, and an agent app never deactivates to clear it.
     @objc public func macBridgeUpdateStatus(_ text: String, symbolName: String) {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            self.statusMenuItem.title = text
-            if let button = self.statusItem.button {
-                let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: text)
-                image?.isTemplate = true
-                button.image = image
-                button.toolTip = "HomeSensorPlot — \(text)"
+            if text != self.currentStatusText {
+                self.currentStatusText = text
+                self.statusMenuItem.title = text
+                self.statusItem.button?.setAccessibilityValue(text)
+            }
+            if symbolName != self.currentSymbolName {
+                self.currentSymbolName = symbolName
+                self.statusItem.button?.image = Self.statusImage(symbolName)
             }
         }
     }
 
     @objc public func macBridgeUpdateExporter(_ address: String) {
         DispatchQueue.main.async { [weak self] in
-            self?.exporterMenuItem.title = "Exporter \(address)"
+            let title = "Exporter \(address)"
+            guard let self, self.exporterMenuItem.title != title else { return }
+            self.exporterMenuItem.title = title
         }
+    }
+
+    private static func statusImage(_ symbolName: String) -> NSImage? {
+        let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "HomeSensorPlot")
+        image?.isTemplate = true
+        return image
     }
 
     private func configureStatusItem() {
         if let button = statusItem.button {
-            let image = NSImage(
-                systemSymbolName: "sensor.tag.radiowaves.forward.fill",
-                accessibilityDescription: "HomeSensorPlot"
-            )
-            image?.isTemplate = true
-            button.image = image
+            button.image = Self.statusImage(currentSymbolName)
+            // Fixed on purpose. The live status is the first line of the menu.
             button.toolTip = "HomeSensorPlot"
         }
         statusItem.menu = menu
@@ -73,42 +84,56 @@ public final class MacOSController: NSObject, NSMenuDelegate {
     }
 
     @objc private func openWindow() {
-        NSApp.activate(ignoringOtherApps: true)
+        let appBeforeClick = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        NSApp.activate()
         // UIKit keeps a closed Catalyst window in `connectedScenes` at its last size.
         // Ordering that forward flickers. AppKit's window list is the one that matches
         // what is actually on screen.
-        if let window = contentWindows().first(where: { $0.isVisible || $0.isMiniaturized }) {
+        if let window = onScreenContentWindow() {
             NSLog(
                 "HomeSensorPlot macOSBridge: ordering existing window front %@",
                 NSStringFromRect(window.frame)
             )
-            if window.isMiniaturized {
-                window.deminiaturize(nil)
-            }
-            window.makeKeyAndOrderFront(nil)
+            bringFront(window)
             return
         }
         NSLog("HomeSensorPlot macOSBridge: no visible window, asking the host to create one")
         NotificationCenter.default.post(name: MenuBarNotifications.openWindow, object: nil)
         // The window is created after this returns, and the frame restore can land
-        // it behind whatever was already frontmost. Keep pulling it forward until then.
-        orderFrontWhileOpening(attemptsLeft: 14)
+        // it behind whatever was already frontmost. Pull it forward once it exists.
+        orderFrontWhenCreated(appBeforeClick: appBeforeClick, attemptsLeft: 14)
     }
 
-    private func orderFrontWhileOpening(attemptsLeft: Int) {
+    /// Keeps the new window front while it is created and its frame is restored.
+    /// Stops as soon as the user moves to a third app, so focus is never pulled back.
+    private func orderFrontWhenCreated(appBeforeClick: pid_t?, attemptsLeft: Int) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
             guard let self else { return }
-            NSApp.activate(ignoringOtherApps: true)
-            if let window = self.contentWindows().first(where: { $0.isVisible || $0.isMiniaturized }) {
-                if window.isMiniaturized {
-                    window.deminiaturize(nil)
-                }
-                window.makeKeyAndOrderFront(nil)
+            let frontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier
+            let ownPID = ProcessInfo.processInfo.processIdentifier
+            if let frontmost, frontmost != ownPID, frontmost != appBeforeClick {
+                NSLog("HomeSensorPlot macOSBridge: user switched apps, not pulling the window front")
+                return
+            }
+            if let window = self.onScreenContentWindow(), !window.isKeyWindow || !NSApp.isActive {
+                NSApp.activate()
+                self.bringFront(window)
             }
             if attemptsLeft > 0 {
-                self.orderFrontWhileOpening(attemptsLeft: attemptsLeft - 1)
+                self.orderFrontWhenCreated(appBeforeClick: appBeforeClick, attemptsLeft: attemptsLeft - 1)
             }
         }
+    }
+
+    private func onScreenContentWindow() -> NSWindow? {
+        contentWindows().first { $0.isVisible || $0.isMiniaturized }
+    }
+
+    private func bringFront(_ window: NSWindow) {
+        if window.isMiniaturized {
+            window.deminiaturize(nil)
+        }
+        window.makeKeyAndOrderFront(nil)
     }
 
     private func contentWindows() -> [NSWindow] {
